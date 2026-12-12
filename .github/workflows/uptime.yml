@@ -1,0 +1,71 @@
+name: uptime
+
+# 맥 바깥 생존 감시 — 약 5분마다(GitHub 예약 실행은 실측 중앙값 8~11분, 늦으면 30~40분).
+# 공개 저장소(Actions 분 무료). 주소·웹훅은 Secrets 에만 두고 로그엔 판정만 남긴다.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      target_override:
+        description: "시험용 감시 주소(비우면 운영 주소)"
+        required: false
+        default: ""
+      peers_override:
+        description: "시험용 다른 ngrok 주소(공백 구분, 비우면 운영 값, '-' 이면 없음)"
+        required: false
+        default: ""
+      state_ns:
+        description: "상태 이름표(시험은 test — 운영 상태와 섞이지 않게)"
+        required: false
+        default: "prod"
+
+permissions:
+  contents: read
+  actions: write        # 지난 상태 캐시 정리(gh cache delete)
+
+concurrency:
+  group: uptime-${{ inputs.state_ns || 'prod' }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      NS: ${{ inputs.state_ns || 'prod' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 지난 상태 불러오기
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: uptime-${{ env.NS }}-${{ github.run_id }}
+          restore-keys: uptime-${{ env.NS }}-
+
+      - name: 확인
+        id: check
+        env:
+          TARGET_URL: ${{ inputs.target_override || secrets.TARGET_URL }}
+          PEER_URLS: ${{ inputs.peers_override == '-' && ' ' || inputs.peers_override || secrets.PEER_URLS }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_MENTION: ${{ secrets.SLACK_MENTION }}
+          MSG_TAG: ${{ env.NS != 'prod' && '[시험]' || '' }}
+          STATE_PATH: state/state.json
+        run: python3 check.py
+
+      - name: 상태 저장
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: uptime-${{ env.NS }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: 지난 상태 정리(최근 3개만)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key "uptime-${NS}-" --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' \
+            | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
