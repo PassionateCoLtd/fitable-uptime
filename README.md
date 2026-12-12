@@ -33,3 +33,7 @@ Actions › uptime › Run workflow 에서 `target_override` 에 없는 주소�
 
 - 공개 저장소라 실행 기록이 공개된다. 주소·웹훅은 Secrets 에만 두고, 로그에는 판정 종류와 횟수만 찍는다.
 - GitHub 는 공개 저장소에 60일 동안 커밋이 없으면 예약 실행을 끈다. 서버 쪽이 «바깥 감시가 마지막으로 부른 시각»을 보고 2시간 넘게 끊기면 따로 알린다. 다시 켜기: `gh workflow enable uptime -R PassionateCoLtd/fitable-uptime`
+
+## 예약 실행 간격
+
+GitHub 예약 실행은 정시 보장이 아니다. 공개 Upptime 저장소 5곳 실측(12/12, 각 15~19시간) 간격 중앙 8~11분·상위 10% 15~18분·최대 33~40분.
