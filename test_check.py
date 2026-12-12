@@ -40,6 +40,8 @@ def test_classify():
     assert run(OFF, {}) == "mac_down"
     assert run(TIMEOUT, {"p1": TIMEOUT}) == "network_unknown"
     assert run(TIMEOUT, {"p1": OFF, "p2": TIMEOUT}) == "mac_down"
+    assert run(TIMEOUT, {"p1": APP404}) == "dashboard_down"   # 시간 초과 + 형제 살아 있음 = 대시보드 멈춤
+    assert run({"status": 200, "ngrok_code": "", "error": "", "body": "[1]"}) == "bad_response"
 
 
 def test_alert_after_two_then_hourly_then_recover():
@@ -75,6 +77,41 @@ def test_group_change_alerts_immediately():
     assert len(m) == 1 and "맥 미니" in m[0]              # 자동작업 멈춤 → 맥 꺼짐: 바로
     s, m = C.step(s, "network_unknown", {}, t + 900, 2, 3600)
     assert m == []                                        # 같은 «맥» 갈래: 1시간 규칙
+
+
+def test_network_unknown_does_not_flip_group():
+    s, t = {}, 1_000_000.0
+    s, _ = C.step(s, "tunnel_down", {}, t, 2, 3600)
+    s, m = C.step(s, "tunnel_down", {}, t + 300, 2, 3600)
+    assert len(m) == 1
+    s, m = C.step(s, "network_unknown", {}, t + 600, 2, 3600)
+    assert m == []                                        # 불확실 판정으로는 바로 다시 안 울린다
+    s, m = C.step(s, "tunnel_down", {}, t + 900, 2, 3600)
+    assert m == []
+
+
+def test_webhook_failure_retries_next_run(monkeypatch, tmp_path):
+    monkeypatch.setenv("TARGET_URL", "T")
+    monkeypatch.setenv("STATE_PATH", str(tmp_path / "s.json"))
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://example.invalid/x")
+    sent = []
+    monkeypatch.setattr(C, "post_slack", lambda w, text, m="": sent.append(text) or False)
+    monkeypatch.setattr(C, "check_once", lambda *a, **k: ("mac_down", {}))
+    assert C.main() == 0 and sent == []
+    assert C.main() == 1 and len(sent) == 1              # 보내기 실패
+    assert not C.load_state(str(tmp_path / "s.json")).get("alerted")
+    assert C.main() == 1 and len(sent) == 2              # 다음 회차에 다시 시도
+    monkeypatch.setattr(C, "post_slack", lambda w, text, m="": sent.append(text) or True)
+    assert C.main() == 0 and len(sent) == 3
+    assert C.load_state(str(tmp_path / "s.json")).get("alerted")
+    # 복구 글 실패 → 장애 상태 유지 → 다음 정상 회차에 다시 보냄
+    monkeypatch.setattr(C, "check_once", lambda *a, **k: ("up", {}))
+    monkeypatch.setattr(C, "post_slack", lambda w, text, m="": sent.append(text) or False)
+    assert C.main() == 0 and sent[-1].startswith("[복구]")
+    assert C.load_state(str(tmp_path / "s.json")).get("alerted")
+    monkeypatch.setattr(C, "post_slack", lambda w, text, m="": sent.append(text) or True)
+    C.main()
+    assert sent[-1].startswith("[복구]") and not C.load_state(str(tmp_path / "s.json")).get("alerted")
 
 
 def test_no_webhook_alert_fails_run(monkeypatch, tmp_path):

@@ -12,7 +12,7 @@
 
 - 연속 2회 실패 뒤 1번, 같은 장애는 1시간에 1번, 장애 갈래가 바뀌면 바로 1번
 - 알림을 보낸 장애가 풀리면 «복구» 1번
-- Slack 웹훅이 없거나 보내기에 실패하면 그 회차를 실패로 끝내 GitHub 실패 메일이 대신 간다
+- Slack 웹훅이 없거나 보내기에 실패하면 그 회차를 실패로 끝내 GitHub 실패 메일이 대신 간다(받는 사람 = 이 워크플로의 cron 줄을 마지막으로 고친 계정, 그 계정의 Actions 알림 설정이 켜져 있어야 함). 웹훅이 있는데 실패하면 다음 회차에 다시 보낸다
 
 ## 설정 (Settings › Secrets and variables › Actions)
 
@@ -25,7 +25,7 @@
 
 ## 시험
 
-Actions › uptime › Run workflow 에서 `target_override` 에 없는 주소를 넣고 `state_ns` 를 `test` 로 두 번 돌리면 «[시험] [긴급]» 이 오고, `target_override` 를 비우고 한 번 더 돌리면 «[시험] [복구]» 가 온다. 운영 상태(`prod`)와 섞이지 않는다.
+Actions › uptime › Run workflow 에서 `target_override` 에 없는 주소를 넣고 두 번 돌리면(주소를 덮어쓰면 상태는 자동으로 `test`) «[시험] [긴급]» 이 오고, `target_override` 에 정상 주소를 넣고 한 번 더 돌리면 «[시험] [복구]» 가 온다. 운영 상태(`prod`)와 섞이지 않는다.
 
 로컬 시험: `python3 -m pytest test_check.py`
 
